@@ -1,5 +1,6 @@
 package com.example.practicaapis.ui.jokes
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,14 +14,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -52,6 +61,10 @@ fun JokesScreen(
         onDetailOpenChanged(false)
     }
 
+    BackHandler(enabled = state.showingFavorites) {
+        viewModel.showFavorites(false)
+    }
+
     JokesContent(
         state = state,
         onCategorySelected = viewModel::selectCategory,
@@ -59,6 +72,9 @@ fun JokesScreen(
         onShowPunchline = viewModel::showPunchline,
         onRetry = viewModel::retry,
         onResetCategories = viewModel::resetCategories,
+        onToggleFavorite = viewModel::toggleFavorite,
+        onRemoveFavorite = viewModel::removeFavorite,
+        onToggleFavoritesView = viewModel::toggleShowingFavorites,
         modifier = modifier
     )
 }
@@ -72,9 +88,23 @@ fun JokesContent(
     onRetry: () -> Unit,
     onResetCategories: () -> Unit,
     modifier: Modifier = Modifier,
+    onToggleFavorite: (Joke) -> Unit = {},
+    onRemoveFavorite: (Int) -> Unit = {},
+    onToggleFavoritesView: () -> Unit = {},
 ) {
+    if (state.showingFavorites) {
+        JokesFavoritesContent(
+            favorites = state.favoritesList,
+            onBackToJokes = onToggleFavoritesView,
+            onRemoveFavorite = onRemoveFavorite,
+            modifier = modifier
+        )
+        return
+    }
+
     val currentJoke = state.joke
     val isErrorOrEmpty = (currentJoke == null) || (state.errorMessage != null)
+    val isCurrentFavorite = currentJoke != null && state.favoriteIds.contains(currentJoke.id)
 
     Box(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
@@ -87,13 +117,46 @@ fun JokesContent(
                 .padding(horizontal = 24.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            if (isErrorOrEmpty) {
-                // Header for error / empty / initial loading states
+            // Header bar with section title and Favorites Button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = stringResource(R.string.jokes_header_alt),
+                    text = stringResource(if (isErrorOrEmpty) R.string.jokes_header_alt else R.string.jokes_headline),
                     style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
                 )
+
+                val favLabel = stringResource(R.string.jokes_favorites_button)
+                val favCountText = if (state.favoriteIds.isNotEmpty()) " (${state.favoriteIds.size})" else ""
+                FilterChip(
+                    selected = state.favoriteIds.isNotEmpty(),
+                    onClick = onToggleFavoritesView,
+                    label = {
+                        Text(
+                            text = "$favLabel$favCountText",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    leadingIcon = {
+                        CurioIcon(
+                            symbol = CurioSymbol.Favorite,
+                            size = 18.sp,
+                            tint = if (state.favoriteIds.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                )
+            }
+
+            if (isErrorOrEmpty) {
                 Text(
                     text = stringResource(R.string.jokes_subtitle_alt),
                     style = MaterialTheme.typography.labelMedium,
@@ -146,13 +209,6 @@ fun JokesContent(
                     }
                 }
             } else {
-                // Main Success Flow Header
-                Text(
-                    text = stringResource(R.string.jokes_headline),
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.Bold
-                )
-
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -176,11 +232,15 @@ fun JokesContent(
                 )
 
                 // Main protagonist card
-                JokeCard(
-                    joke = currentJoke,
-                    isPunchlineVisible = state.isPunchlineVisible,
-                    onShowPunchline = onShowPunchline
-                )
+                currentJoke?.let { joke ->
+                    JokeCard(
+                        joke = joke,
+                        isPunchlineVisible = state.isPunchlineVisible,
+                        onShowPunchline = onShowPunchline,
+                        isFavorite = isCurrentFavorite,
+                        onToggleFavorite = { onToggleFavorite(joke) }
+                    )
+                }
 
                 // "Another joke" primary action button
                 Button(
@@ -217,6 +277,91 @@ fun JokesContent(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun JokesFavoritesContent(
+    favorites: List<Joke>,
+    onBackToJokes: () -> Unit,
+    onRemoveFavorite: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val punchlineStateMap = remember { mutableStateMapOf<Int, Boolean>() }
+
+    Box(
+        modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Header with Back Button
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val backDescription = stringResource(R.string.jokes_favorites_back)
+                IconButton(
+                    onClick = onBackToJokes,
+                    modifier = Modifier.semantics { contentDescription = backDescription }
+                ) {
+                    CurioIcon(
+                        symbol = CurioSymbol.ArrowBack,
+                        size = 24.sp,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.jokes_favorites_title),
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            if (favorites.isEmpty()) {
+                EmptyContent(
+                    title = stringResource(R.string.jokes_favorites_empty_title),
+                    message = stringResource(R.string.jokes_favorites_empty_message),
+                    actionLabel = stringResource(R.string.jokes_favorites_back),
+                    onAction = onBackToJokes
+                )
+            } else {
+                Text(
+                    text = stringResource(R.string.jokes_favorites_count, favorites.size),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                favorites.forEach { joke ->
+                    val isPunchlineVisible = punchlineStateMap[joke.id] ?: false
+                    JokeCard(
+                        joke = joke,
+                        isPunchlineVisible = isPunchlineVisible,
+                        onShowPunchline = { punchlineStateMap[joke.id] = true },
+                        isFavorite = true,
+                        onToggleFavorite = { onRemoveFavorite(joke.id) }
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onBackToJokes,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.jokes_favorites_back),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
             }
         }
     }
@@ -289,6 +434,33 @@ private fun JokesContentPreviewSingle() {
             onShowPunchline = {},
             onRetry = {},
             onResetCategories = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "Favorites View (Empty)")
+@Composable
+private fun JokesFavoritesEmptyPreview() {
+    PracticaAPIsTheme {
+        JokesFavoritesContent(
+            favorites = emptyList(),
+            onBackToJokes = {},
+            onRemoveFavorite = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "Favorites View (With Items)")
+@Composable
+private fun JokesFavoritesListPreview() {
+    PracticaAPIsTheme {
+        JokesFavoritesContent(
+            favorites = listOf(
+                Joke.Single(id = 1, category = "Programming", text = "A SQL query walks into a bar..."),
+                Joke.TwoPart(id = 2, category = "Misc", setup = "Why don't atoms trust each other?", delivery = "Because they make up everything!")
+            ),
+            onBackToJokes = {},
+            onRemoveFavorite = {}
         )
     }
 }
