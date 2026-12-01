@@ -1,7 +1,11 @@
 package com.example.practicaapis
 
+import com.example.practicaapis.data.JokesFavoritesRepository
 import com.example.practicaapis.data.JokesRepository
+import com.example.practicaapis.data.local.jokes.JokesFavoriteDao
+import com.example.practicaapis.data.local.jokes.JokesFavoriteEntity
 import com.example.practicaapis.data.mappers.toDomain
+import com.example.practicaapis.data.mappers.toEntity
 import com.example.practicaapis.data.remote.jokes.Flags
 import com.example.practicaapis.data.remote.jokes.JokeResponse
 import com.example.practicaapis.data.remote.jokes.JokesApiService
@@ -9,18 +13,52 @@ import com.example.practicaapis.model.Joke
 import com.example.practicaapis.model.JokeCategory
 import com.example.practicaapis.ui.jokes.JokesUiState
 import com.example.practicaapis.util.Resultado
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Test
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+
+private class FakeJokesFavoriteDao : JokesFavoriteDao {
+    private val favorites = MutableStateFlow<Map<Int, JokesFavoriteEntity>>(emptyMap())
+
+    override fun getAllFavorites(): Flow<List<JokesFavoriteEntity>> = favorites.map { map ->
+        map.values.sortedByDescending { it.savedAt }
+    }
+
+    override fun getFavoriteIds(): Flow<List<Int>> = favorites.map { map ->
+        map.keys.toList()
+    }
+
+    override suspend fun getFavoriteById(id: Int): JokesFavoriteEntity? = favorites.value[id]
+
+    override suspend fun insertFavorite(entity: JokesFavoriteEntity) {
+        favorites.update { it + (entity.id to entity) }
+    }
+
+    override suspend fun deleteFavoriteById(id: Int) {
+        favorites.update { it - id }
+    }
+
+    override suspend fun deleteFavorite(entity: JokesFavoriteEntity) {
+        favorites.update { it - entity.id }
+    }
+
+    override suspend fun isFavorite(id: Int): Boolean = favorites.value.containsKey(id)
+}
 
 class JokesUnitTest {
 
@@ -93,6 +131,73 @@ class JokesUnitTest {
             error = false
         )
         dto.toDomain()
+    }
+
+    @Test
+    fun mapper_bidirectionalSingleJoke_preservesAllFields() {
+        val singleJoke = Joke.Single(
+            id = 7,
+            category = "Programming",
+            text = "There are 10 types of people in the world."
+        )
+        val entity = singleJoke.toEntity(savedAt = 123456789L)
+        assertEquals(7, entity.id)
+        assertEquals("Programming", entity.category)
+        assertEquals("single", entity.type)
+        assertEquals("There are 10 types of people in the world.", entity.text)
+        assertNull(entity.setup)
+        assertNull(entity.delivery)
+        assertEquals(123456789L, entity.savedAt)
+
+        val reconstructed = entity.toDomain()
+        assertTrue(reconstructed is Joke.Single)
+        assertEquals(singleJoke, reconstructed)
+    }
+
+    @Test
+    fun mapper_bidirectionalTwoPartJoke_preservesAllFields() {
+        val twoPartJoke = Joke.TwoPart(
+            id = 8,
+            category = "Misc",
+            setup = "Knock knock.",
+            delivery = "Who's there?"
+        )
+        val entity = twoPartJoke.toEntity(savedAt = 987654321L)
+        assertEquals(8, entity.id)
+        assertEquals("Misc", entity.category)
+        assertEquals("twopart", entity.type)
+        assertNull(entity.text)
+        assertEquals("Knock knock.", entity.setup)
+        assertEquals("Who's there?", entity.delivery)
+
+        val reconstructed = entity.toDomain()
+        assertTrue(reconstructed is Joke.TwoPart)
+        assertEquals(twoPartJoke, reconstructed)
+    }
+
+    @Test
+    fun favoritesRepository_addRemoveAndToggleOperations() = runBlocking {
+        val dao = FakeJokesFavoriteDao()
+        val repo = JokesFavoritesRepository(dao)
+
+        val joke1 = Joke.Single(id = 1, category = "Programming", text = "Joke 1")
+        val joke2 = Joke.TwoPart(id = 2, category = "Misc", setup = "Setup", delivery = "Delivery")
+
+        assertTrue(repo.getFavoriteIds().first().isEmpty())
+
+        repo.addFavorite(joke1)
+        assertEquals(setOf(1), repo.getFavoriteIds().first())
+        assertEquals(listOf(joke1), repo.getFavorites().first())
+
+        repo.toggleFavorite(joke2)
+        assertEquals(setOf(1, 2), repo.getFavoriteIds().first())
+
+        repo.toggleFavorite(joke1) // removes joke1
+        assertEquals(setOf(2), repo.getFavoriteIds().first())
+        assertEquals(listOf(joke2), repo.getFavorites().first())
+
+        repo.removeFavorite(2)
+        assertTrue(repo.getFavoriteIds().first().isEmpty())
     }
 
     @Test
@@ -174,7 +279,7 @@ class JokesUnitTest {
     }
 
     @Test
-    fun uiState_managesPunchlineVisibilityAndCategory() {
+    fun uiState_managesPunchlineVisibilityAndCategoryAndFavorites() {
         val initialState = JokesUiState(
             joke = Joke.TwoPart(
                 id = 99,
@@ -183,12 +288,18 @@ class JokesUnitTest {
                 delivery = "Delivery text"
             ),
             category = JokeCategory.ALL,
-            isPunchlineVisible = false
+            isPunchlineVisible = false,
+            favoriteIds = setOf(99),
+            favoritesList = listOf(Joke.TwoPart(99, "Misc", "Setup text", "Delivery text")),
+            showingFavorites = false
         )
         assertFalse(initialState.isPunchlineVisible)
+        assertTrue(initialState.favoriteIds.contains(99))
+        assertEquals(1, initialState.favoritesList.size)
 
-        val updatedState = initialState.copy(isPunchlineVisible = true)
+        val updatedState = initialState.copy(isPunchlineVisible = true, showingFavorites = true)
         assertTrue(updatedState.isPunchlineVisible)
+        assertTrue(updatedState.showingFavorites)
 
         val categoryChangedState = updatedState.copy(category = JokeCategory.PROGRAMMING, isPunchlineVisible = false)
         assertEquals(JokeCategory.PROGRAMMING, categoryChangedState.category)

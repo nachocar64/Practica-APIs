@@ -1,5 +1,6 @@
 package com.example.practicaapis.data.mappers
 
+import com.example.practicaapis.data.local.jokes.JokesFavoriteEntity
 import com.example.practicaapis.data.remote.jokes.JokeResponse
 import com.example.practicaapis.model.Joke
 
@@ -30,5 +31,45 @@ fun JokeResponse.toDomain(): Joke {
             Joke.TwoPart(id = jokeId, category = cat, setup = s, delivery = d)
         }
         else -> throw IllegalArgumentException("Unsupported joke type: $type")
+    }
+}
+
+fun Joke.toEntity(savedAt: Long = System.currentTimeMillis()): JokesFavoriteEntity {
+    return when (this) {
+        is Joke.Single -> JokesFavoriteEntity(
+            id = id,
+            category = category,
+            type = "single",
+            text = text,
+            setup = null,
+            delivery = null,
+            savedAt = savedAt
+        )
+        is Joke.TwoPart -> JokesFavoriteEntity(
+            id = id,
+            category = category,
+            type = "twopart",
+            text = null,
+            setup = setup,
+            delivery = delivery,
+            savedAt = savedAt
+        )
+    }
+}
+
+fun JokesFavoriteEntity.toDomain(): Joke {
+    return when (type.lowercase()) {
+        "single" -> Joke.Single(
+            id = id,
+            category = category,
+            text = text.orEmpty()
+        )
+        "twopart" -> Joke.TwoPart(
+            id = id,
+            category = category,
+            setup = setup.orEmpty(),
+            delivery = delivery.orEmpty()
+        )
+        else -> throw IllegalArgumentException("Unsupported favorite joke type: $type")
     }
 }
