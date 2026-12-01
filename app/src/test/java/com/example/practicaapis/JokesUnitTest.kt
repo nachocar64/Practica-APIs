@@ -201,18 +201,32 @@ class JokesUnitTest {
 
     @Test
     fun mapper_cacheEntityBidirectionalMapping_preservesFields() {
-        val joke = Joke.Single(id = 55, category = "Programming", text = "Cache test joke")
-        val cacheEntity = joke.toCacheEntity("Any", cachedAt = 9999L)
+        val singleJoke = Joke.Single(id = 55, category = "Programming", text = "Cache test joke")
+        val cacheEntitySingle = singleJoke.toCacheEntity("Any", cachedAt = 9999L)
 
-        assertEquals("Any", cacheEntity.requestedCategory)
-        assertEquals(55, cacheEntity.id)
-        assertEquals("Programming", cacheEntity.category)
-        assertEquals("single", cacheEntity.type)
-        assertEquals("Cache test joke", cacheEntity.text)
+        assertEquals("Any", cacheEntitySingle.requestedCategory)
+        assertEquals(55, cacheEntitySingle.id)
+        assertEquals("Programming", cacheEntitySingle.category)
+        assertEquals("single", cacheEntitySingle.type)
+        assertEquals("Cache test joke", cacheEntitySingle.text)
 
-        val domain = cacheEntity.toDomain()
-        assertTrue(domain is Joke.Single)
-        assertEquals(joke, domain)
+        val domainSingle = cacheEntitySingle.toDomain()
+        assertTrue(domainSingle is Joke.Single)
+        assertEquals(singleJoke, domainSingle)
+
+        val twoPartJoke = Joke.TwoPart(id = 56, category = "Misc", setup = "Cache Setup", delivery = "Cache Delivery")
+        val cacheEntityTwoPart = twoPartJoke.toCacheEntity("Miscellaneous", cachedAt = 8888L)
+
+        assertEquals("Miscellaneous", cacheEntityTwoPart.requestedCategory)
+        assertEquals(56, cacheEntityTwoPart.id)
+        assertEquals("Misc", cacheEntityTwoPart.category)
+        assertEquals("twopart", cacheEntityTwoPart.type)
+        assertEquals("Cache Setup", cacheEntityTwoPart.setup)
+        assertEquals("Cache Delivery", cacheEntityTwoPart.delivery)
+
+        val domainTwoPart = cacheEntityTwoPart.toDomain()
+        assertTrue(domainTwoPart is Joke.TwoPart)
+        assertEquals(twoPartJoke, domainTwoPart)
     }
 
     @Test
