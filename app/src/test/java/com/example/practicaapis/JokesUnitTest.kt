@@ -2,8 +2,11 @@ package com.example.practicaapis
 
 import com.example.practicaapis.data.JokesFavoritesRepository
 import com.example.practicaapis.data.JokesRepository
+import com.example.practicaapis.data.local.jokes.JokesCacheDao
+import com.example.practicaapis.data.local.jokes.JokesCacheEntity
 import com.example.practicaapis.data.local.jokes.JokesFavoriteDao
 import com.example.practicaapis.data.local.jokes.JokesFavoriteEntity
+import com.example.practicaapis.data.mappers.toCacheEntity
 import com.example.practicaapis.data.mappers.toDomain
 import com.example.practicaapis.data.mappers.toEntity
 import com.example.practicaapis.data.remote.jokes.Flags
@@ -26,6 +29,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -58,6 +62,26 @@ private class FakeJokesFavoriteDao : JokesFavoriteDao {
     }
 
     override suspend fun isFavorite(id: Int): Boolean = favorites.value.containsKey(id)
+}
+
+private class FakeJokesCacheDao : JokesCacheDao {
+    private val cacheMap = MutableStateFlow<Map<String, JokesCacheEntity>>(emptyMap())
+
+    override fun observeJokeForCategory(category: String): Flow<JokesCacheEntity?> {
+        return cacheMap.map { it[category] }
+    }
+
+    override suspend fun getJokeForCategory(category: String): JokesCacheEntity? {
+        return cacheMap.value[category]
+    }
+
+    override suspend fun insertCache(entity: JokesCacheEntity) {
+        cacheMap.update { it + (entity.requestedCategory to entity) }
+    }
+
+    override suspend fun clearCache() {
+        cacheMap.value = emptyMap()
+    }
 }
 
 class JokesUnitTest {
@@ -176,6 +200,22 @@ class JokesUnitTest {
     }
 
     @Test
+    fun mapper_cacheEntityBidirectionalMapping_preservesFields() {
+        val joke = Joke.Single(id = 55, category = "Programming", text = "Cache test joke")
+        val cacheEntity = joke.toCacheEntity("Any", cachedAt = 9999L)
+
+        assertEquals("Any", cacheEntity.requestedCategory)
+        assertEquals(55, cacheEntity.id)
+        assertEquals("Programming", cacheEntity.category)
+        assertEquals("single", cacheEntity.type)
+        assertEquals("Cache test joke", cacheEntity.text)
+
+        val domain = cacheEntity.toDomain()
+        assertTrue(domain is Joke.Single)
+        assertEquals(joke, domain)
+    }
+
+    @Test
     fun favoritesRepository_addRemoveAndToggleOperations() = runBlocking {
         val dao = FakeJokesFavoriteDao()
         val repo = JokesFavoritesRepository(dao)
@@ -192,12 +232,57 @@ class JokesUnitTest {
         repo.toggleFavorite(joke2)
         assertEquals(setOf(1, 2), repo.getFavoriteIds().first())
 
-        repo.toggleFavorite(joke1) // removes joke1
+        repo.toggleFavorite(joke1)
         assertEquals(setOf(2), repo.getFavoriteIds().first())
         assertEquals(listOf(joke2), repo.getFavorites().first())
 
         repo.removeFavorite(2)
         assertTrue(repo.getFavoriteIds().first().isEmpty())
+    }
+
+    @Test
+    fun repository_writesToCacheOnSuccess_andRetainsCacheOnError() = runBlocking {
+        val cacheDao = FakeJokesCacheDao()
+        var shouldFail = false
+        val mockService = object : JokesApiService {
+            override suspend fun obtenerChiste(
+                categoria: String,
+                blacklistFlags: String?,
+                lang: String,
+                safeMode: Boolean?
+            ): JokeResponse {
+                if (shouldFail) throw RuntimeException("Network Error")
+                return JokeResponse(
+                    category = "Programming",
+                    type = "single",
+                    joke = "Cached joke test",
+                    flags = Flags(),
+                    id = 77,
+                    safe = true,
+                    lang = "en",
+                    error = false
+                )
+            }
+        }
+
+        val repository = JokesRepository(mockService, cacheDao)
+
+        assertNull(repository.observeJokeForCategory(JokeCategory.PROGRAMMING).first())
+
+        val result1 = repository.fetchAndCacheJoke(JokeCategory.PROGRAMMING)
+        assertTrue(result1 is Resultado.Exito)
+
+        val cachedJoke = repository.observeJokeForCategory(JokeCategory.PROGRAMMING).first()
+        assertNotNull(cachedJoke)
+        assertEquals("Cached joke test", (cachedJoke as Joke.Single).text)
+
+        shouldFail = true
+        val result2 = repository.fetchAndCacheJoke(JokeCategory.PROGRAMMING)
+        assertTrue(result2 is Resultado.Error)
+
+        val cachedAfterError = repository.observeJokeForCategory(JokeCategory.PROGRAMMING).first()
+        assertNotNull(cachedAfterError)
+        assertEquals("Cached joke test", (cachedAfterError as Joke.Single).text)
     }
 
     @Test
