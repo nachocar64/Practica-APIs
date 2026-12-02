@@ -84,10 +84,10 @@ internal class MlpRepository(
 
     fun observeDetail(id: Int) = cache.observePonyById(id).map { it?.toPony() }
 
-    suspend fun loadDetail(id: Int, favorite: Pony?, refresh: Boolean): Resultado<Unit> {
+    suspend fun loadDetail(id: Int, favorite: Pony?, refresh: Boolean): Resultado<Boolean> {
         val cached = cache.getPonyById(id)
         if (cached == null && favorite != null) cache.insertPonyIgnore(favorite.toCacheEntity())
-        if (!refresh && (cached != null || favorite != null)) return Resultado.Exito(Unit)
+        if (!refresh && (cached != null || favorite != null)) return Resultado.Exito(true)
 
         val result = request(onNotFound = { null }) {
             api.obtenerPersonaje(id.toString()).toPage().ponies.firstOrNull { it.id == id }
@@ -95,7 +95,7 @@ internal class MlpRepository(
         return when (result) {
             is Resultado.Exito -> request {
                 result.datos?.let { cache.upsertPony(it.toCacheEntity()) }
-                Unit
+                result.datos != null
             }
             is Resultado.Error -> result
         }

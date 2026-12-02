@@ -18,7 +18,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -42,6 +44,7 @@ fun MlpScreen(
     var selectedId by rememberSaveable { mutableStateOf<Int?>(null) }
     val catalogGrid = rememberLazyGridState()
     val searchGrid = rememberLazyGridState()
+    val favoritesGrid = rememberLazyGridState()
     val isDetailOpen = selectedId != null
     val detailModel: MlpDetailViewModel? = if (isDetailOpen) viewModel() else null
     val closeDetail = {
@@ -66,7 +69,8 @@ fun MlpScreen(
             onBackToCatalog = { model.showFavorites(false) },
             onPonyClick = { selectedId = it.id },
             onRemoveFavorite = model::removeFavorite,
-            modifier = modifier
+            modifier = modifier,
+            gridState = favoritesGrid
         )
     } else {
         MlpCatalogContent(
@@ -119,8 +123,7 @@ internal fun MlpCatalogContent(
                         )
                         val favLabel = stringResource(R.string.mlp_favorites_button)
                         val favCountText = if (state.favoriteIds.isNotEmpty()) " (${state.favoriteIds.size})" else ""
-                        FilterChip(
-                            selected = state.favoriteIds.isNotEmpty(),
+                        AssistChip(
                             onClick = onOpenFavorites,
                             modifier = Modifier.heightIn(min = 48.dp),
                             label = {
@@ -141,10 +144,14 @@ internal fun MlpCatalogContent(
                                     }
                                 )
                             },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
+                            colors = if (state.favoriteIds.isNotEmpty()) {
+                                AssistChipDefaults.assistChipColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    labelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            } else {
+                                AssistChipDefaults.assistChipColors()
+                            }
                         )
                     }
                     if (showStateHeading) {
@@ -160,6 +167,7 @@ internal fun MlpCatalogContent(
                     if (state.isSearching && state.searchIsPartial) {
                         Text(
                             stringResource(R.string.mlp_partial_search),
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                             style = MaterialTheme.typography.bodySmall
                         )
                     }

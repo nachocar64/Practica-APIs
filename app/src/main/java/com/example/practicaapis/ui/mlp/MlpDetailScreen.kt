@@ -39,11 +39,16 @@ internal fun MlpDetailScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val state by model.state.collectAsStateWithLifecycle()
+    val collectedState by model.state.collectAsStateWithLifecycle()
+    val state = collectedState
     LaunchedEffect(ponyId) { model.load(ponyId) }
     MlpDetailContent(
         ponyId = ponyId,
-        state = state,
+        state = if (state is MlpDetailUiState.Ready && state.pony.id != ponyId) {
+            MlpDetailUiState.Loading
+        } else {
+            state
+        },
         onBack = onBack,
         onRetry = { model.load(ponyId, retry = true) },
         onToggleFavorite = model::toggleFavorite,
@@ -60,6 +65,7 @@ internal fun MlpDetailContent(
     modifier: Modifier = Modifier,
     onToggleFavorite: (Pony) -> Unit = {}
 ) {
+    var selectedImage by rememberSaveable(ponyId) { mutableIntStateOf(0) }
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -128,7 +134,8 @@ internal fun MlpDetailContent(
                     if (state.refreshError) {
                         ErrorContent(stringResource(R.string.mlp_detail_error), onRetry)
                     }
-                    PonyProfile(state.pony) {
+                    PonyProfile(state.pony, selectedImage) {
+                        selectedImage = it
                         scope.launch { scrollState.animateScrollTo(0) }
                     }
                 }
@@ -138,8 +145,7 @@ internal fun MlpDetailContent(
 }
 
 @Composable
-private fun PonyProfile(pony: Pony, onImageSelected: () -> Unit) {
-    var selectedImage by rememberSaveable(pony.id) { mutableIntStateOf(0) }
+private fun PonyProfile(pony: Pony, selectedImage: Int, onImageSelected: (Int) -> Unit) {
     val index = if (selectedImage in pony.images.indices) selectedImage else 0
     val imageCandidates = remember(pony.images, index) {
         pony.images.drop(index) + pony.images.take(index)
@@ -181,8 +187,5 @@ private fun PonyProfile(pony: Pony, onImageSelected: () -> Unit) {
             }
         }
     }
-    PonyGallery(pony.images, index) {
-        selectedImage = it
-        onImageSelected()
-    }
+    PonyGallery(pony.images, index, onImageSelected)
 }

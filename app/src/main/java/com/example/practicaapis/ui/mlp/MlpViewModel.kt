@@ -1,5 +1,6 @@
 package com.example.practicaapis.ui.mlp
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.practicaapis.CurioApplication
@@ -37,12 +38,22 @@ internal fun defaultMlpFavoritesRepository(): MlpFavoritesRepository? =
 internal class MlpViewModel(
     private val repository: MlpRepository = defaultMlpRepository,
     private val favoritesRepository: MlpFavoritesRepository? = defaultMlpFavoritesRepository(),
-    private val customScope: CoroutineScope? = null
+    private val customScope: CoroutineScope? = null,
+    private val savedState: SavedStateHandle = SavedStateHandle()
 ) : ViewModel() {
+    constructor(savedStateHandle: SavedStateHandle) : this(
+        repository = defaultMlpRepository,
+        savedState = savedStateHandle
+    )
+
     private val scope: CoroutineScope
         get() = customScope ?: viewModelScope
 
-    private val baseState = MutableStateFlow(MlpUiState())
+    private val restoredState = MlpUiState(
+        query = savedState.get<String>(QUERY_KEY).orEmpty(),
+        showingFavorites = savedState.get<Boolean>(FAVORITES_KEY) ?: false
+    )
+    private val baseState = MutableStateFlow(restoredState)
 
     private val searchResults = baseState.map { mlpQueryKey(it.query) }
         .distinctUntilChanged()
@@ -67,13 +78,14 @@ internal class MlpViewModel(
             favoriteIds = favorites.mapTo(mutableSetOf(), Pony::id),
             favorites = favorites
         )
-    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), MlpUiState())
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), restoredState)
 
     private var pageJob: Job? = null
     private var searchJob: Job? = null
 
     init {
         loadCatalog(onlyIfMissing = true)
+        if (restoredState.isSearching) search(debounce = false)
     }
 
     fun loadMore() = loadCatalog(onlyIfMissing = false)
@@ -105,6 +117,7 @@ internal class MlpViewModel(
     }
 
     fun changeQuery(query: String) {
+        savedState[QUERY_KEY] = query
         val changed = mlpQueryKey(query) != mlpQueryKey(baseState.value.query)
         baseState.update {
             if (changed) it.copy(query = query, searchError = false, loadingSearch = query.isNotBlank())
@@ -130,11 +143,12 @@ internal class MlpViewModel(
     }
 
     fun showFavorites(show: Boolean) {
+        savedState[FAVORITES_KEY] = show
         baseState.update { it.copy(showingFavorites = show) }
     }
 
     fun toggleShowingFavorites() {
-        baseState.update { it.copy(showingFavorites = !it.showingFavorites) }
+        showFavorites(!baseState.value.showingFavorites)
     }
 
     private fun search(debounce: Boolean) {
@@ -152,5 +166,7 @@ internal class MlpViewModel(
 
     private companion object {
         const val PAGE_SIZE = 20
+        const val QUERY_KEY = "mlpQuery"
+        const val FAVORITES_KEY = "mlpShowingFavorites"
     }
 }

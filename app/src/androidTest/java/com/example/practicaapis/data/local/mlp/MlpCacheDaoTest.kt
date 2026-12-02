@@ -1,20 +1,29 @@
 package com.example.practicaapis.data.local.mlp
 
 import android.content.Context
+import androidx.lifecycle.SavedStateHandle
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.practicaapis.data.MlpFavoritesRepository
 import com.example.practicaapis.data.MlpRepository
+import com.example.practicaapis.model.Pony
 import com.example.practicaapis.data.remote.mlp.Data
 import com.example.practicaapis.data.remote.mlp.MlpApiService
 import com.example.practicaapis.data.remote.mlp.PonyResponse
+import com.example.practicaapis.ui.mlp.MlpViewModel
 import com.example.practicaapis.util.Resultado
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,6 +48,7 @@ class MlpCacheDaoTest {
         val api = TestPonyApi().apply {
             pages[0] = listOf(pony(9, "Rarity"), pony(9, "Duplicate"), pony(2, "Applejack"), pony(0, ""))
             pages[4] = listOf(pony(2, "Applejack"), pony(1, "Twilight"))
+            characters["rarity"] = listOf(pony(9, "Rarity"), pony(7, "Rarity from search"))
         }
         withDatabase { db ->
             val repository = MlpRepository(db.mlpCacheDao(), api)
@@ -50,6 +60,8 @@ class MlpCacheDaoTest {
             assertEquals(listOf("Unicorn"), catalog.first().species)
             assertEquals(4, cursor?.nextOffset)
             assertEquals(true, cursor?.hasMore)
+            assertTrue(repository.search("rarity") is Resultado.Exito)
+            assertEquals(cursor, db.mlpCacheDao().getCatalogState())
         }
 
         withDatabase { db ->
@@ -57,6 +69,15 @@ class MlpCacheDaoTest {
             assertTrue(repository.loadCatalogPage(4, onlyIfMissing = true) is Resultado.Exito)
             assertEquals(listOf(0), api.offsets)
             assertEquals("Rarity", repository.observeDetail(9).first()?.name)
+            api.failure = IOException("Offline after reopen")
+            assertTrue(repository.search("rarity") is Resultado.Error)
+            assertEquals(listOf(9, 7), repository.observeSearch("rarity").first().ponies.map { it.id })
+            assertTrue(repository.search("7") is Resultado.Error)
+            val local = repository.observeSearch("7").first()
+            assertTrue(local.isPartial)
+            assertEquals(listOf(7), local.ponies.map { it.id })
+            assertEquals(4, db.mlpCacheDao().getCatalogState()?.nextOffset)
+            api.failure = null
 
             assertTrue(repository.loadCatalogPage(4) is Resultado.Exito)
             val (catalog, cursor) = repository.observeCatalog().first()
@@ -113,8 +134,91 @@ class MlpCacheDaoTest {
     }
 
     @Test
+    fun favoriteSnapshotSeedsOfflineGalleryAndRemainsIndependent() = runBlocking {
+        withDatabase(inMemory = true) { db ->
+            val favorites = MlpFavoritesRepository(db.mlpFavoriteDao())
+            val api = TestPonyApi().apply { failure = IOException("Offline") }
+            val repository = MlpRepository(db.mlpCacheDao(), api)
+            val saved = Pony(
+                id = 12,
+                name = "Rarity",
+                alias = null,
+                images = listOf("https://example.test/a,b.png", "https://example.test/second.png"),
+                species = listOf("Unicorn", "Human, alternate"),
+                occupation = null,
+                residence = "Ponyville",
+                sex = null,
+                url = null
+            )
+            favorites.addFavorite(saved)
+            assertEquals(listOf(saved), favorites.getFavorites().first())
+            assertEquals(
+                Resultado.Exito(true),
+                repository.loadDetail(saved.id, favorites.getFavoriteById(saved.id), refresh = false)
+            )
+            assertEquals(saved, repository.observeDetail(saved.id).first())
+            assertTrue(repository.observeCatalog().first().first.isEmpty())
+            assertEquals(null, db.mlpCacheDao().getCatalogState())
+            assertTrue(repository.loadDetail(saved.id, favorite = null, refresh = true) is Resultado.Error)
+            assertEquals(listOf(saved), favorites.getFavorites().first())
+            favorites.removeFavorite(saved.id)
+            assertTrue(favorites.getFavorites().first().isEmpty())
+            assertEquals(saved, repository.observeDetail(saved.id).first())
+        }
+    }
+
+    @Test
+    fun recreatedViewModelRestoresQueryAndFavoritesAndRetriesOfflineSearch() = runBlocking {
+        withDatabase(inMemory = true) { db ->
+            val api = TestPonyApi().apply {
+                pages[0] = listOf(pony(9, "Rarity"))
+                characters["rar"] = listOf(pony(9, "Rarity"))
+            }
+            val repository = MlpRepository(db.mlpCacheDao(), api)
+            assertTrue(repository.loadCatalogPage(20) is Resultado.Exito)
+            api.failure = IOException("Offline")
+            val savedState = SavedStateHandle()
+            val originalScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            val restoredScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            try {
+                val original = MlpViewModel(repository, null, originalScope, savedState)
+                original.changeQuery("rar")
+                original.showFavorites(true)
+                originalScope.cancel()
+
+                val restoredHandle = SavedStateHandle(
+                    savedState.keys().associateWith { savedState.get<Any>(it) }
+                )
+                val restored = MlpViewModel(repository, null, restoredScope, restoredHandle)
+                val offline = withTimeout(5_000) {
+                    restored.state.first { it.searchError && it.searchResults.isNotEmpty() }
+                }
+                assertTrue(offline.showingFavorites)
+                assertEquals("rar", offline.query)
+                assertTrue(offline.searchIsPartial)
+                assertEquals(listOf(9), offline.searchResults.map { it.id })
+
+                api.failure = null
+                restored.showFavorites(false)
+                restored.retry()
+                val retried = withTimeout(5_000) {
+                    restored.state.first {
+                        !it.showingFavorites && !it.loadingSearch && !it.searchError &&
+                            !it.searchIsPartial && it.searchResults.isNotEmpty()
+                    }
+                }
+                assertEquals(listOf(9), retried.searchResults.map { it.id })
+                assertEquals(1, db.mlpCacheDao().getCatalogState()?.nextOffset)
+            } finally {
+                originalScope.cancel()
+                restoredScope.cancel()
+            }
+        }
+    }
+
+    @Test
     fun cancellationPropagatesWithoutWritingCursor() = runBlocking {
-        withDatabase { db ->
+        withDatabase(inMemory = true) { db ->
             val api = TestPonyApi().apply { failure = CancellationException("Cancelled") }
             val repository = MlpRepository(db.mlpCacheDao(), api)
             try {
@@ -165,10 +269,17 @@ class MlpCacheDaoTest {
         }
     }
 
-    private suspend fun withDatabase(block: suspend (MlpDatabase) -> Unit) {
-        val database = Room.databaseBuilder(context, MlpDatabase::class.java, testDbName)
-            .addMigrations(MlpDatabase.MIGRATION_1_2)
-            .build()
+    private suspend fun withDatabase(
+        inMemory: Boolean = false,
+        block: suspend (MlpDatabase) -> Unit
+    ) {
+        val database = if (inMemory) {
+            Room.inMemoryDatabaseBuilder(context, MlpDatabase::class.java).build()
+        } else {
+            Room.databaseBuilder(context, MlpDatabase::class.java, testDbName)
+                .addMigrations(MlpDatabase.MIGRATION_1_2)
+                .build()
+        }
         try {
             block(database)
         } finally {

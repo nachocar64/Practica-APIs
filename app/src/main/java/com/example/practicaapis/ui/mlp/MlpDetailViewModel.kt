@@ -33,7 +33,7 @@ internal class MlpDetailViewModel(
 
     private data class RequestState(
         val id: Int? = null,
-        val loading: Boolean = true,
+        val missing: Boolean = false,
         val failed: Boolean = false
     )
 
@@ -51,9 +51,9 @@ internal class MlpDetailViewModel(
         when {
             request.id == null || request.id != id -> MlpDetailUiState.Loading
             pony != null -> MlpDetailUiState.Ready(pony, pony.id in favoriteIds, request.failed)
-            request.loading -> MlpDetailUiState.Loading
             request.failed -> MlpDetailUiState.Error
-            else -> MlpDetailUiState.Missing
+            request.missing -> MlpDetailUiState.Missing
+            else -> MlpDetailUiState.Loading
         }
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), MlpDetailUiState.Loading)
 
@@ -66,7 +66,11 @@ internal class MlpDetailViewModel(
         request = scope.launch {
             val result = repository.loadDetail(id, favoritesRepository?.getFavoriteById(id), retry)
             ensureActive()
-            requestState.value = RequestState(id, loading = false, failed = result is Resultado.Error)
+            requestState.value = RequestState(
+                id,
+                missing = result is Resultado.Exito && !result.datos,
+                failed = result is Resultado.Error
+            )
         }
     }
 
