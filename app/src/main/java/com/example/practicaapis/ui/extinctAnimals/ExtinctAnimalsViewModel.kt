@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal enum class DiscoveryStatus {
@@ -39,27 +38,28 @@ internal data class ExtinctAnimalsUiState(
         collection.firstOrNull { it.id == id } ?: favorites.firstOrNull { it.id == id }
 }
 
-private data class SessionState(
-    val featured: ExtinctAnimal? = null,
-    val collection: List<ExtinctAnimal> = emptyList(),
-    val discoveryStatus: DiscoveryStatus = DiscoveryStatus.Ready
-)
-
+/**
+ * MVVM offline-first: el contenido (destacado, colección y favoritos) llega solo de los Flow de Room.
+ * El ViewModel únicamente guarda el estado de red ([DiscoveryStatus]) y lo combina con esos datos.
+ */
 internal class ExtinctAnimalsViewModel(
     private val repository: ExtinctAnimalsRepository,
     private val favoritesRepository: ExtinctAnimalsFavoritesRepository
 ) : ViewModel() {
-    private val session = MutableStateFlow(SessionState())
+    // Empieza en Loading hasta saber si hay caché, para no mostrar un estado vacío falso.
+    private val discoveryStatus = MutableStateFlow(DiscoveryStatus.Loading)
 
     val state: StateFlow<ExtinctAnimalsUiState> = combine(
-        session,
+        repository.observeFeatured(),
+        repository.observeCollection(),
+        discoveryStatus,
         favoritesRepository.observeFavorites(),
         favoritesRepository.observeFavoriteIds()
-    ) { current, favorites, favoriteIds ->
+    ) { featured, collection, status, favorites, favoriteIds ->
         ExtinctAnimalsUiState(
-            featured = current.featured,
-            collection = current.collection,
-            discoveryStatus = current.discoveryStatus,
+            featured = featured,
+            collection = collection,
+            discoveryStatus = status,
             favorites = favorites,
             favoriteIds = favoriteIds,
             isLocalDataLoaded = true
@@ -71,38 +71,33 @@ internal class ExtinctAnimalsViewModel(
     )
 
     init {
-        discover()
+        // Cache-first: con un animal guardado no se pide red al abrir; sin datos, se descubre uno.
+        viewModelScope.launch {
+            if (repository.hasCachedDiscovery()) {
+                discoveryStatus.value = DiscoveryStatus.Ready
+            } else {
+                runDiscovery()
+            }
+        }
     }
 
+    /** Pide otro animal. Ignora pulsaciones mientras hay una petición en curso. */
     fun discover() {
-        val current = session.value
-        if (current.discoveryStatus.inProgress) return
-        val status = if (current.discoveryStatus == DiscoveryStatus.Error) {
+        val current = discoveryStatus.value
+        if (current.inProgress) return
+        discoveryStatus.value = if (current == DiscoveryStatus.Error) {
             DiscoveryStatus.Retrying
         } else {
             DiscoveryStatus.Loading
         }
-        session.value = current.copy(discoveryStatus = status)
+        viewModelScope.launch { runDiscovery() }
+    }
 
-        viewModelScope.launch {
-            val result = repository.discover()
-            session.update { previous ->
-                when (result) {
-                    is Resultado.Error -> previous.copy(discoveryStatus = DiscoveryStatus.Error)
-                    is Resultado.Exito -> {
-                        val animal = result.datos
-                        if (animal == null) {
-                            previous.copy(discoveryStatus = DiscoveryStatus.Empty)
-                        } else {
-                            previous.copy(
-                                featured = animal,
-                                collection = (previous.collection + animal).distinctBy(ExtinctAnimal::id),
-                                discoveryStatus = DiscoveryStatus.Ready
-                            )
-                        }
-                    }
-                }
-            }
+    private suspend fun runDiscovery() {
+        // El animal nuevo llega a la UI por el Flow de Room; aquí solo se traduce el resultado a estado.
+        discoveryStatus.value = when (val result = repository.discover()) {
+            is Resultado.Error -> DiscoveryStatus.Error
+            is Resultado.Exito -> if (result.datos == null) DiscoveryStatus.Empty else DiscoveryStatus.Ready
         }
     }
 
@@ -120,7 +115,7 @@ internal class ExtinctAnimalsViewModel(
                 val application = checkNotNull(this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY])
                 val database = ExtinctAnimalsDatabase.getInstance(application)
                 ExtinctAnimalsViewModel(
-                    repository = ExtinctAnimalsRepository(),
+                    repository = ExtinctAnimalsRepository(cacheDao = database.cacheDao()),
                     favoritesRepository = ExtinctAnimalsFavoritesRepository(database.favoriteDao())
                 )
             }
