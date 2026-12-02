@@ -38,4 +38,15 @@
     <string name="extinct_no_description">No description available.</string>
     <string name="extinct_read_on_wikipedia">Read on Wikipedia</string>
     <string name="extinct_link_error">Couldn’t open Wikipedia.</string>
+    <string name="extinct_favorite_toggle">Save %1$s to favorites</string>
+    <string name="extinct_favorites_button">Saved animals</string>
+    <string name="extinct_favorites_button_count">Saved animals (%1$d)</string>
+    <string name="extinct_favorites_title">Saved animals</string>
+    <string name="extinct_favorites_description">Saved on this device. Available even without a connection.</string>
+    <string name="extinct_favorites_empty_title">No saved animals yet</string>
+    <string name="extinct_favorites_empty_message">Tap the heart on any animal to keep it here, even offline.</string>
+    <plurals name="extinct_favorites_count">
+        <item quantity="one">%1$d saved animal</item>
+        <item quantity="other">%1$d saved animals</item>
+    </plurals>
 </resources>

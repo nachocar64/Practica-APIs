@@ -52,6 +52,7 @@ import com.example.practicaapis.model.ExtinctAnimal
 import com.example.practicaapis.ui.components.CurioIcon
 import com.example.practicaapis.ui.components.CurioSymbol
 import com.example.practicaapis.ui.extinctAnimals.components.ExtinctAnimalImage
+import com.example.practicaapis.ui.extinctAnimals.components.ExtinctFavoriteButton
 import com.example.practicaapis.ui.extinctAnimals.components.ExtinctGlyph
 import com.example.practicaapis.ui.extinctAnimals.components.ExtinctSymbol
 import com.example.practicaapis.ui.theme.LocalCurioAccents
@@ -60,7 +61,9 @@ import com.example.practicaapis.ui.theme.LocalCurioAccents
 internal fun ExtinctAnimalDetailScreen(
     animal: ExtinctAnimal,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null
 ) {
     val uriHandler = LocalUriHandler.current
     val colors = MaterialTheme.colorScheme
@@ -95,8 +98,12 @@ internal fun ExtinctAnimalDetailScreen(
                 }
                 Text(
                     stringResource(R.string.extinct_detail_title),
+                    modifier = Modifier.weight(1f),
                     style = typography.titleLarge.copy(fontSize = 22.sp)
                 )
+                if (onToggleFavorite != null) {
+                    ExtinctFavoriteButton(animal.displayName, isFavorite, onToggleFavorite)
+                }
             }
 
             key(imageAttempt) {
