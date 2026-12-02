@@ -23,4 +23,14 @@
     <string name="cats_unknown">Not available</string>
     <string name="cats_artwork_note">Decorative artwork, not a photo of this breed.</string>
     <string name="cats_back">Back to breeds</string>
+    <string name="cats_favorite_add">Add %1$s to favorites</string>
+    <string name="cats_favorite_remove">Remove %1$s from favorites</string>
+    <string name="cats_favorites_button">Favorites</string>
+    <string name="cats_favorites_title">Favorite breeds</string>
+    <string name="cats_favorites_empty_title">No favorite breeds yet.</string>
+    <string name="cats_favorites_empty_message">Save a breed to keep its details available here.</string>
+    <string name="cats_favorites_back">Back to catalog</string>
+    <string name="cats_refresh">Refresh catalog</string>
+    <string name="cats_refreshing">Refreshing…</string>
+    <string name="cats_update_error">The update failed. Your saved catalog was kept.</string>
 </resources>
