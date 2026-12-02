@@ -11,6 +11,7 @@ internal data class MlpUiState(
     val loadingSearch: Boolean = false,
     val catalogError: Boolean = false,
     val pageError: Boolean = false,
+    val searchIsPartial: Boolean = false,
     val searchError: Boolean = false,
     val hasMore: Boolean = true,
     val favoriteIds: Set<Int> = emptySet(),

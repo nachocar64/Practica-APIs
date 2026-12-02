@@ -4,64 +4,69 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.practicaapis.data.MlpFavoritesRepository
 import com.example.practicaapis.data.MlpRepository
+import com.example.practicaapis.data.defaultMlpRepository
 import com.example.practicaapis.model.Pony
 import com.example.practicaapis.util.Resultado
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class MlpDetailViewModel(
-    private val repository: MlpRepository = MlpRepository(),
+    private val repository: MlpRepository = defaultMlpRepository,
     private val favoritesRepository: MlpFavoritesRepository? = defaultMlpFavoritesRepository(),
     private val customScope: CoroutineScope? = null
 ) : ViewModel() {
     private val scope: CoroutineScope
         get() = customScope ?: viewModelScope
 
-    private val baseState = MutableStateFlow<MlpDetailUiState>(MlpDetailUiState.Loading)
-
-    val state: StateFlow<MlpDetailUiState> = combine(
-        baseState,
-        favoritesRepository?.getFavoriteIds() ?: flowOf(emptySet())
-    ) { detail, favoriteIds ->
-        when (detail) {
-            is MlpDetailUiState.Ready -> detail.copy(isFavorite = detail.pony.id in favoriteIds)
-            else -> detail
-        }
-    }.stateIn(
-        scope = scope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = MlpDetailUiState.Loading
+    private data class RequestState(
+        val id: Int? = null,
+        val loading: Boolean = true,
+        val failed: Boolean = false
     )
 
-    private var selectedId: Int? = null
+    private val requestState = MutableStateFlow(RequestState())
+    private val cachedDetail = requestState.map { it.id }.distinctUntilChanged().flatMapLatest { id ->
+        if (id == null) flowOf(null to null)
+        else repository.observeDetail(id).map { id to it }
+    }
+
+    val state: StateFlow<MlpDetailUiState> = combine(
+        requestState,
+        cachedDetail,
+        favoritesRepository?.getFavoriteIds() ?: flowOf(emptySet())
+    ) { request, (id, pony), favoriteIds ->
+        when {
+            request.id == null || request.id != id -> MlpDetailUiState.Loading
+            pony != null -> MlpDetailUiState.Ready(pony, pony.id in favoriteIds, request.failed)
+            request.loading -> MlpDetailUiState.Loading
+            request.failed -> MlpDetailUiState.Error
+            else -> MlpDetailUiState.Missing
+        }
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), MlpDetailUiState.Loading)
+
     private var request: Job? = null
 
     fun load(id: Int, retry: Boolean = false) {
-        if (selectedId == id && (!retry || request?.isActive == true)) return
+        if (requestState.value.id == id && (!retry || request?.isActive == true)) return
         request?.cancel()
-        selectedId = id
-        baseState.value = MlpDetailUiState.Loading
+        requestState.value = RequestState(id)
         request = scope.launch {
-            val result = repository.detail(id)
+            val result = repository.loadDetail(id, favoritesRepository?.getFavoriteById(id), retry)
             ensureActive()
-            baseState.value = when (result) {
-                is Resultado.Exito -> {
-                    val pony = result.datos ?: favoritesRepository?.getFavoriteById(id)
-                    pony?.let { MlpDetailUiState.Ready(it) } ?: MlpDetailUiState.Missing
-                }
-                is Resultado.Error -> {
-                    favoritesRepository?.getFavoriteById(id)?.let { MlpDetailUiState.Ready(it) }
-                        ?: MlpDetailUiState.Error
-                }
-            }
+            requestState.value = RequestState(id, loading = false, failed = result is Resultado.Error)
         }
     }
 
@@ -73,7 +78,6 @@ internal class MlpDetailViewModel(
 
     fun close() {
         request?.cancel()
-        selectedId = null
-        baseState.value = MlpDetailUiState.Loading
+        requestState.value = RequestState()
     }
 }

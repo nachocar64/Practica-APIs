@@ -4,11 +4,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.practicaapis.CurioApplication
 import com.example.practicaapis.data.MlpFavoritesRepository
+import com.example.practicaapis.data.CachedSearch
 import com.example.practicaapis.data.MlpRepository
+import com.example.practicaapis.data.defaultMlpRepository
+import com.example.practicaapis.data.mlpQueryKey
 import com.example.practicaapis.data.local.mlp.MlpDatabase
 import com.example.practicaapis.model.Pony
 import com.example.practicaapis.util.Resultado
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -16,7 +20,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -26,8 +33,9 @@ internal fun defaultMlpFavoritesRepository(): MlpFavoritesRepository? =
         MlpFavoritesRepository(MlpDatabase.getInstance(app).mlpFavoriteDao())
     }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class MlpViewModel(
-    private val repository: MlpRepository = MlpRepository(),
+    private val repository: MlpRepository = defaultMlpRepository,
     private val favoritesRepository: MlpFavoritesRepository? = defaultMlpFavoritesRepository(),
     private val customScope: CoroutineScope? = null
 ) : ViewModel() {
@@ -36,32 +44,43 @@ internal class MlpViewModel(
 
     private val baseState = MutableStateFlow(MlpUiState())
 
+    private val searchResults = baseState.map { mlpQueryKey(it.query) }
+        .distinctUntilChanged()
+        .flatMapLatest { key ->
+            if (key.isEmpty()) flowOf(key to CachedSearch(emptyList(), false))
+            else repository.observeSearch(key).map { key to it }
+        }
+
     val state: StateFlow<MlpUiState> = combine(
         baseState,
-        favoritesRepository?.getFavoriteIds() ?: flowOf(emptySet()),
+        repository.observeCatalog(),
+        searchResults,
         favoritesRepository?.getFavorites() ?: flowOf(emptyList())
-    ) { base, favoriteIds, favorites ->
+    ) { base, (catalog, cursor), (key, results), favorites ->
+        val search = results.takeIf { key == mlpQueryKey(base.query) }
         base.copy(
-            favoriteIds = favoriteIds,
+            catalog = catalog,
+            hasMore = cursor?.hasMore == true,
+            loadingCatalog = base.loadingCatalog && cursor == null,
+            searchResults = search?.ponies.orEmpty(),
+            searchIsPartial = search?.isPartial == true,
+            favoriteIds = favorites.mapTo(mutableSetOf(), Pony::id),
             favorites = favorites
         )
-    }.stateIn(
-        scope = scope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = MlpUiState()
-    )
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), MlpUiState())
 
-    private var offset = 0
     private var pageJob: Job? = null
     private var searchJob: Job? = null
 
     init {
-        loadMore()
+        loadCatalog(onlyIfMissing = true)
     }
 
-    fun loadMore() {
-        if (pageJob?.isActive == true || !baseState.value.hasMore) return
-        val initial = offset == 0
+    fun loadMore() = loadCatalog(onlyIfMissing = false)
+
+    private fun loadCatalog(onlyIfMissing: Boolean) {
+        if (pageJob?.isActive == true) return
+        val initial = onlyIfMissing || baseState.value.catalogError
         baseState.update {
             it.copy(
                 loadingCatalog = initial,
@@ -71,37 +90,27 @@ internal class MlpViewModel(
             )
         }
         pageJob = scope.launch {
-            val result = repository.catalog(PAGE_SIZE, offset)
+            val result = repository.loadCatalogPage(PAGE_SIZE, onlyIfMissing)
             ensureActive()
-            when (result) {
-                is Resultado.Exito -> {
-                    val page = result.datos
-                    offset += page.receivedCount
-                    baseState.update {
-                        it.copy(
-                            catalog = (it.catalog + page.ponies).distinctBy(Pony::id),
-                            hasMore = page.receivedCount >= PAGE_SIZE,
-                            loadingCatalog = false,
-                            loadingMore = false
-                        )
-                    }
-                }
-                is Resultado.Error -> baseState.update {
-                    it.copy(
-                        catalogError = initial,
-                        pageError = !initial,
-                        loadingCatalog = false,
-                        loadingMore = false
-                    )
-                }
+            baseState.update {
+                val failed = result is Resultado.Error
+                it.copy(
+                    catalogError = initial && failed,
+                    pageError = !initial && failed,
+                    loadingCatalog = false,
+                    loadingMore = false
+                )
             }
         }
     }
 
     fun changeQuery(query: String) {
-        val previous = baseState.value.query.trim()
-        baseState.update { it.copy(query = query) }
-        if (query.trim() != previous) search(debounce = true)
+        val changed = mlpQueryKey(query) != mlpQueryKey(baseState.value.query)
+        baseState.update {
+            if (changed) it.copy(query = query, searchError = false, loadingSearch = query.isNotBlank())
+            else it.copy(query = query)
+        }
+        if (changed) search(debounce = true)
     }
 
     fun retry() {
@@ -131,20 +140,13 @@ internal class MlpViewModel(
     private fun search(debounce: Boolean) {
         searchJob?.cancel()
         val query = baseState.value.query.trim()
-        baseState.update {
-            it.copy(searchResults = emptyList(), searchError = false, loadingSearch = query.isNotEmpty())
-        }
         if (query.isEmpty()) return
+        baseState.update { it.copy(searchError = false, loadingSearch = true) }
         searchJob = scope.launch {
             if (debounce) delay(350)
             val result = repository.search(query)
             ensureActive()
-            baseState.update {
-                when (result) {
-                    is Resultado.Exito -> it.copy(searchResults = result.datos.ponies, loadingSearch = false)
-                    is Resultado.Error -> it.copy(searchError = true, loadingSearch = false)
-                }
-            }
+            baseState.update { it.copy(searchError = result is Resultado.Error, loadingSearch = false) }
         }
     }
 

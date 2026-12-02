@@ -124,8 +124,13 @@ internal fun MlpDetailContent(
                     actionLabel = stringResource(R.string.mlp_back),
                     onAction = onBack
                 )
-                is MlpDetailUiState.Ready -> PonyProfile(state.pony) {
-                    scope.launch { scrollState.animateScrollTo(0) }
+                is MlpDetailUiState.Ready -> {
+                    if (state.refreshError) {
+                        ErrorContent(stringResource(R.string.mlp_detail_error), onRetry)
+                    }
+                    PonyProfile(state.pony) {
+                        scope.launch { scrollState.animateScrollTo(0) }
+                    }
                 }
             }
         }

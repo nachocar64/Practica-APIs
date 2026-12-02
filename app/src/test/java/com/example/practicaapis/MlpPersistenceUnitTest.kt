@@ -2,6 +2,12 @@ package com.example.practicaapis
 
 import com.example.practicaapis.data.MlpFavoritesRepository
 import com.example.practicaapis.data.MlpRepository
+import com.example.practicaapis.data.local.mlp.MlpCacheDao
+import com.example.practicaapis.data.local.mlp.MlpCacheEntity
+import com.example.practicaapis.data.local.mlp.MlpCatalogEntryEntity
+import com.example.practicaapis.data.local.mlp.MlpCatalogStateEntity
+import com.example.practicaapis.data.local.mlp.MlpSearchEntryEntity
+import com.example.practicaapis.data.local.mlp.MlpSearchQueryEntity
 import com.example.practicaapis.data.local.mlp.MlpFavoriteDao
 import com.example.practicaapis.data.local.mlp.MlpFavoriteEntity
 import com.example.practicaapis.data.local.mlp.MlpTypeConverters
@@ -25,9 +31,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -72,6 +81,59 @@ private class FakeMlpFavoriteDao(
         if (artificialDelayMs > 0L) delay(artificialDelayMs)
         return rows.value.containsKey(id)
     }
+}
+
+private class FakeMlpCacheDao : MlpCacheDao {
+    private val ponies = MutableStateFlow<Map<Int, MlpCacheEntity>>(emptyMap())
+    private val catalog = MutableStateFlow<List<MlpCatalogEntryEntity>>(emptyList())
+    private val cursor = MutableStateFlow<MlpCatalogStateEntity?>(null)
+
+    override fun observeCatalog() = combine(ponies, catalog) { rows, entries ->
+        entries.sortedBy { it.position }.map { rows.getValue(it.ponyId) }
+    }
+
+    override fun observeCatalogState() = cursor
+    override suspend fun getCatalogState() = cursor.value
+    override suspend fun getMaxCatalogPosition() = catalog.value.maxOfOrNull { it.position }
+
+    override suspend fun insertPonyIgnore(entity: MlpCacheEntity) {
+        ponies.update { if (entity.id in it) it else it + (entity.id to entity) }
+    }
+
+    override suspend fun upsertPony(entity: MlpCacheEntity) {
+        upsertPonies(listOf(entity))
+    }
+
+    override suspend fun upsertPonies(entities: List<MlpCacheEntity>) {
+        ponies.update { it + entities.associateBy(MlpCacheEntity::id) }
+    }
+
+    override suspend fun insertCatalogEntriesIgnore(entries: List<MlpCatalogEntryEntity>) {
+        catalog.update { (it + entries).distinctBy(MlpCatalogEntryEntity::ponyId) }
+    }
+
+    override suspend fun upsertCatalogState(state: MlpCatalogStateEntity) {
+        cursor.value = state
+    }
+
+    override fun observePonyById(id: Int) = ponies.map { it[id] }
+    override suspend fun getPonyById(id: Int) = ponies.value[id]
+
+    override fun observeHasSearchQuery(normalizedQuery: String) = flowOf(false)
+    override fun observeRemoteSearchResults(normalizedQuery: String) =
+        error("Search is exercised with Room in MlpCacheDaoTest")
+
+    override fun observeLocalSearchResults(escapedPattern: String, exactQuery: String) =
+        error("Search is exercised with Room in MlpCacheDaoTest")
+
+    override suspend fun upsertSearchQuery(entity: MlpSearchQueryEntity) =
+        error("Search is exercised with Room in MlpCacheDaoTest")
+
+    override suspend fun deleteSearchEntriesForQuery(normalizedQuery: String) =
+        error("Search is exercised with Room in MlpCacheDaoTest")
+
+    override suspend fun insertSearchEntries(entries: List<MlpSearchEntryEntity>) =
+        error("Search is exercised with Room in MlpCacheDaoTest")
 }
 
 class MlpPersistenceUnitTest {
@@ -189,89 +251,93 @@ class MlpPersistenceUnitTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun mlpViewModel_combinesCatalogAndFavoritesReactively() = runBlocking {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        try {
-            val api = object : MlpApiService {
-                override suspend fun obtenerPersonajes(limite: Int, desplazamiento: Int): PonyResponse =
-                    PonyResponse(
-                        status = 200,
-                        data = listOf(
-                            Data(
-                                alias = "Princess Twilight Sparkle",
-                                id = 1,
-                                image = listOf("https://example.test/twilight.png"),
-                                kind = listOf("Alicorn"),
-                                name = "Twilight Sparkle",
-                                occupation = "Ruler of Equestria",
-                                residence = "Canterlot",
-                                sex = "Female",
-                                url = "https://example.test/twilight"
+        withTimeout(5_000) {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            try {
+                val api = object : MlpApiService {
+                    override suspend fun obtenerPersonajes(limite: Int, desplazamiento: Int): PonyResponse =
+                        PonyResponse(
+                            status = 200,
+                            data = listOf(
+                                Data(
+                                    alias = "Princess Twilight Sparkle",
+                                    id = 1,
+                                    image = listOf("https://example.test/twilight.png"),
+                                    kind = listOf("Alicorn"),
+                                    name = "Twilight Sparkle",
+                                    occupation = "Ruler of Equestria",
+                                    residence = "Canterlot",
+                                    sex = "Female",
+                                    url = "https://example.test/twilight"
+                                )
                             )
                         )
-                    )
 
-                override suspend fun obtenerPersonaje(personaje: String): PonyResponse =
-                    PonyResponse(status = 200, data = emptyList())
+                    override suspend fun obtenerPersonaje(personaje: String): PonyResponse =
+                        PonyResponse(status = 200, data = emptyList())
+                }
+                val favoritesRepo = MlpFavoritesRepository(FakeMlpFavoriteDao())
+                val viewModel = MlpViewModel(MlpRepository(FakeMlpCacheDao(), api), favoritesRepo, customScope = scope)
+
+                val initial = viewModel.state.first { !it.loadingCatalog }
+                assertEquals(1, initial.catalog.size)
+                assertTrue(initial.favoriteIds.isEmpty())
+                assertFalse(initial.showingFavorites)
+
+                viewModel.toggleFavorite(initial.catalog.first())
+                val withFav = viewModel.state.first { it.favoriteIds.contains(1) && it.favorites.size == 1 }
+                assertEquals(setOf(1), withFav.favoriteIds)
+                assertEquals(1, withFav.favorites.size)
+
+                viewModel.showFavorites(true)
+                assertTrue(viewModel.state.first { it.showingFavorites }.showingFavorites)
+
+                viewModel.removeFavorite(1)
+                val afterRemove = viewModel.state.first { it.favoriteIds.isEmpty() && it.favorites.isEmpty() }
+                assertTrue(afterRemove.favorites.isEmpty())
+            } finally {
+                scope.cancel()
             }
-            val favoritesRepo = MlpFavoritesRepository(FakeMlpFavoriteDao())
-            val viewModel = MlpViewModel(MlpRepository(api), favoritesRepo, customScope = scope)
-
-            val initial = viewModel.state.first { !it.loadingCatalog }
-            assertEquals(1, initial.catalog.size)
-            assertTrue(initial.favoriteIds.isEmpty())
-            assertFalse(initial.showingFavorites)
-
-            viewModel.toggleFavorite(initial.catalog.first())
-            val withFav = viewModel.state.first { it.favoriteIds.contains(1) }
-            assertEquals(setOf(1), withFav.favoriteIds)
-            assertEquals(1, withFav.favorites.size)
-
-            viewModel.showFavorites(true)
-            assertTrue(viewModel.state.first { it.showingFavorites }.showingFavorites)
-
-            viewModel.removeFavorite(1)
-            val afterRemove = viewModel.state.first { it.favoriteIds.isEmpty() }
-            assertTrue(afterRemove.favorites.isEmpty())
-        } finally {
-            scope.cancel()
         }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun mlpDetailViewModel_supportsToggleAndOfflineSavedFavoriteFallback() = runBlocking {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        try {
-            val failingApi = object : MlpApiService {
-                override suspend fun obtenerPersonajes(limite: Int, desplazamiento: Int): PonyResponse {
-                    throw RuntimeException("Offline")
-                }
+        withTimeout(5_000) {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            try {
+                val failingApi = object : MlpApiService {
+                    override suspend fun obtenerPersonajes(limite: Int, desplazamiento: Int): PonyResponse {
+                        throw RuntimeException("Offline")
+                    }
 
-                override suspend fun obtenerPersonaje(personaje: String): PonyResponse {
-                    throw RuntimeException("Offline")
+                    override suspend fun obtenerPersonaje(personaje: String): PonyResponse {
+                        throw RuntimeException("Offline")
+                    }
                 }
+                val favoritesRepo = MlpFavoritesRepository(FakeMlpFavoriteDao())
+                favoritesRepo.addFavorite(twilight)
+
+                val detailVm = MlpDetailViewModel(MlpRepository(FakeMlpCacheDao(), failingApi), favoritesRepo, customScope = scope)
+                detailVm.load(1)
+
+                val ready = detailVm.state.first { it is MlpDetailUiState.Ready } as MlpDetailUiState.Ready
+                assertEquals(twilight, ready.pony)
+                assertTrue(ready.isFavorite)
+
+                detailVm.toggleFavorite(twilight)
+                val unfavorited = detailVm.state.first {
+                    it is MlpDetailUiState.Ready && !it.isFavorite
+                } as MlpDetailUiState.Ready
+                assertFalse(unfavorited.isFavorite)
+
+                detailVm.load(999)
+                val errorState = detailVm.state.first { it is MlpDetailUiState.Error }
+                assertTrue(errorState is MlpDetailUiState.Error)
+            } finally {
+                scope.cancel()
             }
-            val favoritesRepo = MlpFavoritesRepository(FakeMlpFavoriteDao())
-            favoritesRepo.addFavorite(twilight)
-
-            val detailVm = MlpDetailViewModel(MlpRepository(failingApi), favoritesRepo, customScope = scope)
-            detailVm.load(1)
-
-            val ready = detailVm.state.first { it is MlpDetailUiState.Ready } as MlpDetailUiState.Ready
-            assertEquals(twilight, ready.pony)
-            assertTrue(ready.isFavorite)
-
-            detailVm.toggleFavorite(twilight)
-            val unfavorited = detailVm.state.first {
-                it is MlpDetailUiState.Ready && !it.isFavorite
-            } as MlpDetailUiState.Ready
-            assertFalse(unfavorited.isFavorite)
-
-            detailVm.load(999)
-            val errorState = detailVm.state.first { it is MlpDetailUiState.Error }
-            assertTrue(errorState is MlpDetailUiState.Error)
-        } finally {
-            scope.cancel()
         }
     }
 }

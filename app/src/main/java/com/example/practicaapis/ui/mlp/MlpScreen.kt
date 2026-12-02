@@ -95,7 +95,7 @@ internal fun MlpCatalogContent(
     onToggleFavorite: (Pony) -> Unit = {},
     onOpenFavorites: () -> Unit = {}
 ) {
-    val showStateHeading = state.isLoading || state.hasError || state.ponies.isEmpty()
+    val showStateHeading = state.ponies.isEmpty()
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 136.dp),
@@ -154,10 +154,16 @@ internal fun MlpCatalogContent(
                             style = MaterialTheme.typography.labelMedium
                         )
                     }
-                    if (state.isSearching || !state.loadingCatalog && !state.catalogError) {
+                    if (state.isSearching || !state.loadingCatalog || state.catalog.isNotEmpty()) {
                         PonySearchField(state.query, onQueryChange)
                     }
-                    if (!state.isLoading && !state.hasError && state.ponies.isNotEmpty()) {
+                    if (state.isSearching && state.searchIsPartial) {
+                        Text(
+                            stringResource(R.string.mlp_partial_search),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    if (state.ponies.isNotEmpty()) {
                         Text(
                             stringResource(if (state.isSearching) R.string.mlp_search_results else R.string.mlp_catalog),
                             style = MaterialTheme.typography.titleMedium,
@@ -166,9 +172,14 @@ internal fun MlpCatalogContent(
                     }
                 }
             }
+            if (state.hasError && state.ponies.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    ErrorContent(stringResource(R.string.mlp_catalog_error), onRetry)
+                }
+            }
             when {
-                state.isLoading -> item(span = { GridItemSpan(maxLineSpan) }) { LoadingContent() }
-                state.hasError -> item(span = { GridItemSpan(maxLineSpan) }) {
+                state.isLoading && state.ponies.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) { LoadingContent() }
+                state.hasError && state.ponies.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
                     ErrorContent(stringResource(R.string.mlp_catalog_error), onRetry)
                 }
                 state.ponies.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
@@ -189,7 +200,7 @@ internal fun MlpCatalogContent(
                     )
                 }
             }
-            if (!state.isSearching && state.catalog.isNotEmpty() && state.hasMore) {
+            if (!state.isSearching && !state.loadingCatalog && !state.catalogError && state.hasMore) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     LoadMoreContent(state.loadingMore, state.pageError, onLoadMore)
                 }
