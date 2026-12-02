@@ -27,4 +27,16 @@
     <string name="jokes_loading_message">Reconnecting to this section.</string>
     <string name="jokes_loading_status">Retrying request…</string>
     <string name="jokes_loading_footer">Only this request is being retried.</string>
+
+    <string name="jokes_favorite_add">Add joke to favorites</string>
+    <string name="jokes_favorite_remove">Remove joke from favorites</string>
+    <string name="jokes_favorites_title">Saved Jokes</string>
+    <string name="jokes_favorites_button">Favorites</string>
+    <string name="jokes_favorites_empty_title">No saved jokes yet</string>
+    <string name="jokes_favorites_empty_message">Save your favorite jokes to view them anytime, even offline.</string>
+    <string name="jokes_favorites_back">Back to jokes</string>
+    <string name="jokes_favorites_count">%1$d saved jokes</string>
+    <string name="jokes_favorites_remove_action">Remove from favorites</string>
+    <string name="jokes_favorites_view_toggle">View saved favorites</string>
+    <string name="jokes_favorites_view_close">View all jokes</string>
 </resources>

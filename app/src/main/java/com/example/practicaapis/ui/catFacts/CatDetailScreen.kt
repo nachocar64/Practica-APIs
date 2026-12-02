@@ -22,7 +22,13 @@ import com.example.practicaapis.ui.components.CurioSymbol
 import com.example.practicaapis.ui.theme.LocalCurioAccents
 
 @Composable
-internal fun CatDetailScreen(breed: CatBreed, onBack: () -> Unit, modifier: Modifier = Modifier) {
+internal fun CatDetailScreen(
+    breed: CatBreed,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null
+) {
     val colors = MaterialTheme.colorScheme
     val accent = LocalCurioAccents.current.cats
     val backLabel = stringResource(R.string.cats_back)
@@ -43,6 +49,18 @@ internal fun CatDetailScreen(breed: CatBreed, onBack: () -> Unit, modifier: Modi
                 Text(stringResource(R.string.cats_detail_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 Surface(shape = MaterialTheme.shapes.extraLarge, color = accent.container, contentColor = accent.content) {
                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CurioIcon(CurioSymbol.Pets) }
+                }
+                if (onToggleFavorite != null) {
+                    val favoriteLabel = stringResource(
+                        if (isFavorite) R.string.cats_favorite_remove else R.string.cats_favorite_add,
+                        breed.name
+                    )
+                    FilledIconButton(
+                        onClick = onToggleFavorite,
+                        modifier = Modifier.size(48.dp).semantics { contentDescription = favoriteLabel }
+                    ) {
+                        CurioIcon(if (isFavorite) CurioSymbol.Favorite else CurioSymbol.FavoriteBorder)
+                    }
                 }
             }
             Surface(

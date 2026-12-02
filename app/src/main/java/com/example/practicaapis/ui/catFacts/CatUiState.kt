@@ -3,6 +3,7 @@ package com.example.practicaapis.ui.catFacts
 import androidx.annotation.StringRes
 import com.example.practicaapis.R
 import com.example.practicaapis.model.CatBreed
+import com.example.practicaapis.model.catBreedKey
 
 internal enum class CoatFilter(@get:StringRes val label: Int) {
     All(R.string.cats_filter_all),
@@ -29,9 +30,16 @@ internal data class CatUiState(
     val query: String = "",
     val filter: CoatFilter = CoatFilter.All,
     val loading: Boolean = true,
-    val error: Boolean = false
+    val refreshing: Boolean = false,
+    val error: Boolean = false,
+    val favorites: List<CatBreed> = emptyList(),
+    val favoriteKeys: Set<String> = emptySet(),
+    val showingFavorites: Boolean = false,
+    val localDataLoaded: Boolean = false
 ) {
     val breeds: List<CatBreed> get() = catalog.filter {
         it.name.contains(query.trim(), ignoreCase = true) && filter.matches(it.coat)
     }
+
+    fun isFavorite(breed: CatBreed): Boolean = catBreedKey(breed.name) in favoriteKeys
 }

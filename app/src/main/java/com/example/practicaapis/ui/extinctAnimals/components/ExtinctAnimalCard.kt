@@ -39,7 +39,12 @@ import com.example.practicaapis.ui.components.CurioSymbol
 import com.example.practicaapis.ui.theme.LocalCurioAccents
 
 @Composable
-internal fun FeaturedExtinctAnimalCard(animal: ExtinctAnimal, onClick: () -> Unit) {
+internal fun FeaturedExtinctAnimalCard(
+    animal: ExtinctAnimal,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onClick: () -> Unit
+) {
     val accent = LocalCurioAccents.current.extinct
     val typography = MaterialTheme.typography
     Card(
@@ -65,6 +70,7 @@ internal fun FeaturedExtinctAnimalCard(animal: ExtinctAnimal, onClick: () -> Uni
                 val subtitle = listOfNotNull(scientificName, animal.location).joinToString(" · ")
                 if (subtitle.isNotEmpty()) Text(subtitle, style = typography.bodyMedium)
             }
+            ExtinctFavoriteButton(animal.displayName, isFavorite, onToggleFavorite)
             CurioIcon(CurioSymbol.ArrowForward, size = 22.sp)
         }
     }
@@ -75,6 +81,8 @@ internal fun ExtinctAnimalCard(
     animal: ExtinctAnimal,
     isFirst: Boolean,
     isLast: Boolean,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -111,6 +119,7 @@ internal fun ExtinctAnimalCard(
                     Text(subtitle, color = colors.onSurfaceVariant, style = typography.bodySmall)
                 }
             }
+            ExtinctFavoriteButton(animal.displayName, isFavorite, onToggleFavorite)
             ExtinctSymbol(ExtinctGlyph.Chevron, tint = colors.onSurfaceVariant)
         }
     }

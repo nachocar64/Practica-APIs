@@ -12,19 +12,30 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.imageLoader
+import com.example.practicaapis.R
 import com.example.practicaapis.model.Pony
 import com.example.practicaapis.ui.components.CurioIcon
 import com.example.practicaapis.ui.components.CurioSymbol
 import com.example.practicaapis.ui.theme.LocalCurioAccents
 
 @Composable
-internal fun PonyCard(pony: Pony, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PonyCard(
+    pony: Pony,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null
+) {
     val colors = LocalCurioAccents.current.ponies
     Card(
         onClick = onClick,
@@ -36,11 +47,40 @@ internal fun PonyCard(pony: Pony, onClick: () -> Unit, modifier: Modifier = Modi
             Modifier.padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            PonyImage(
-                urls = pony.images,
-                modifier = Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(24.dp)),
-                contentScale = ContentScale.Crop
-            )
+            Box {
+                PonyImage(
+                    urls = pony.images,
+                    modifier = Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(24.dp)),
+                    contentScale = ContentScale.Crop
+                )
+                if (onToggleFavorite != null) {
+                    val favLabel = stringResource(
+                        if (isFavorite) R.string.mlp_favorite_remove else R.string.mlp_favorite_add,
+                        pony.name
+                    )
+                    FilledIconButton(
+                        onClick = onToggleFavorite,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(4.dp)
+                            .size(48.dp)
+                            .semantics { contentDescription = favLabel },
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                            contentColor = if (isFavorite) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    ) {
+                        CurioIcon(
+                            symbol = if (isFavorite) CurioSymbol.Favorite else CurioSymbol.FavoriteBorder,
+                            size = 20.sp
+                        )
+                    }
+                }
+            }
             Text(
                 pony.name,
                 style = MaterialTheme.typography.bodyLarge,

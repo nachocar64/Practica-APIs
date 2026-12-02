@@ -16,7 +16,8 @@ import com.example.practicaapis.R
 enum class CurioSymbol(internal val glyph: String) {
     Explore("\uE87A"), Pets("\uE91D"), Eco("\uEA35"), Smile("\uE7F2"),
     Sparkles("\uE65F"), LightMode("\uE518"), DarkMode("\uE51C"),
-    ArrowForward("\uE5C8"), Offline("\uE2C1"), SearchOff("\uEA76")
+    ArrowForward("\uE5C8"), Offline("\uE2C1"), SearchOff("\uEA76"),
+    Favorite("\uE87D"), FavoriteBorder("\uE87E"), ArrowBack("\uE5C4"), Delete("\uE872")
 }
 
 private val Symbols = FontFamily(Font(R.font.material_symbols_rounded))

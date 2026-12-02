@@ -46,7 +46,7 @@ private fun EmptyPreview() = CatalogPreview(ready.copy(query = "Zzz"))
 private fun CatalogPreview(state: CatUiState, darkTheme: Boolean = false) {
     PracticaAPIsTheme(darkTheme = darkTheme) {
         Surface(color = MaterialTheme.colorScheme.background) {
-            CatCatalogContent(state, {}, {}, {}, {}, {})
+            CatCatalogContent(state, {}, {}, {}, {}, {}, {}, {})
         }
     }
 }

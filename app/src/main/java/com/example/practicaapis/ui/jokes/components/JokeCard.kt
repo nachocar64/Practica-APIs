@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -27,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,6 +46,8 @@ fun JokeCard(
     isPunchlineVisible: Boolean,
     onShowPunchline: () -> Unit,
     modifier: Modifier = Modifier,
+    isFavorite: Boolean = false,
+    onToggleFavorite: () -> Unit = {},
 ) {
     val accents = LocalCurioAccents.current.jokes
     val isDark = accents == DarkAccents.jokes
@@ -70,7 +75,7 @@ fun JokeCard(
                     .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Header badge
+                // Header badge + Favorite button
                 val categoryText = when (currentJoke.category.lowercase()) {
                     "miscellaneous", "misc" -> "MISC"
                     "programming" -> "PROGRAMMING"
@@ -78,22 +83,42 @@ fun JokeCard(
                 }
                 val typeText = if (currentJoke is Joke.TwoPart) "TWO-PART" else "SINGLE"
                 val badgeText = "$categoryText · $typeText"
+                val favDescription = stringResource(
+                    if (isFavorite) R.string.jokes_favorite_remove else R.string.jokes_favorite_add
+                )
 
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    CurioIcon(
-                        symbol = CurioSymbol.Smile,
-                        size = 32.sp,
-                        tint = accents.content
-                    )
-                    Text(
-                        text = badgeText,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = accents.content
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CurioIcon(
+                            symbol = CurioSymbol.Smile,
+                            size = 32.sp,
+                            tint = accents.content
+                        )
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = accents.content
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onToggleFavorite,
+                        modifier = Modifier.semantics { contentDescription = favDescription }
+                    ) {
+                        CurioIcon(
+                            symbol = if (isFavorite) CurioSymbol.Favorite else CurioSymbol.FavoriteBorder,
+                            size = 26.sp,
+                            tint = if (isFavorite) MaterialTheme.colorScheme.primary else accents.content
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))
