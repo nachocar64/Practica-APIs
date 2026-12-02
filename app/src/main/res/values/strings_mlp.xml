@@ -7,6 +7,7 @@
     <string name="mlp_clear">Clear</string>
     <string name="mlp_catalog">Characters of Equestria</string>
     <string name="mlp_search_results">Search results</string>
+    <string name="mlp_partial_search">Showing downloaded characters. Results may be incomplete.</string>
     <string name="mlp_catalog_error">Couldn’t load characters. Check your connection and try again.</string>
     <string name="mlp_no_matches">Try another name or a valid ID.</string>
     <string name="mlp_no_characters">Pony API returned no characters.</string>
@@ -27,4 +28,12 @@
         <item quantity="one">%d image available · My Little Pony API</item>
         <item quantity="other">%d images available · My Little Pony API</item>
     </plurals>
+    <string name="mlp_favorites_button">Favorites</string>
+    <string name="mlp_favorites_title">Favorite ponies</string>
+    <string name="mlp_favorites_count">%1$d saved</string>
+    <string name="mlp_favorites_empty_title">No favorite ponies yet.</string>
+    <string name="mlp_favorites_empty_message">Tap the heart on any pony to save it here for offline viewing.</string>
+    <string name="mlp_favorites_back">Back to ponies</string>
+    <string name="mlp_favorite_add">Add %1$s to favorites</string>
+    <string name="mlp_favorite_remove">Remove %1$s from favorites</string>
 </resources>

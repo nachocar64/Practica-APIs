@@ -97,6 +97,26 @@ private fun EmptyPreview() {
     CatalogPreview(MlpUiState(query = "Unknown character", loadingCatalog = false))
 }
 
+@Preview(name = "Favorites empty", widthDp = 412, heightDp = 760)
+@Composable
+private fun FavoritesEmptyPreview() {
+    PreviewTheme {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            MlpFavoritesContent(emptyList(), onBackToCatalog = {}, onPonyClick = {}, onRemoveFavorite = {})
+        }
+    }
+}
+
+@Preview(name = "Favorites list", widthDp = 412, heightDp = 760)
+@Composable
+private fun FavoritesListPreview() {
+    PreviewTheme {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            MlpFavoritesContent(sampleCatalog.catalog.take(2), onBackToCatalog = {}, onPonyClick = {}, onRemoveFavorite = {})
+        }
+    }
+}
+
 @Composable
 private fun CatalogPreview(state: MlpUiState, darkTheme: Boolean = false) {
     PreviewTheme(darkTheme) {
