@@ -3,9 +3,9 @@
     <string name="extinct_museum_title">The past still\nhas stories to tell.</string>
     <string name="extinct_museum_state_title">Stories from the past</string>
     <string name="extinct_museum_label">EXTINCT ANIMALS</string>
-    <string name="extinct_featured">RANDOM DISCOVERY</string>
-    <string name="extinct_collection_title">Today’s collection</string>
-    <string name="extinct_collection_description">Animals discovered during this session.</string>
+    <string name="extinct_featured">LATEST DISCOVERY</string>
+    <string name="extinct_collection_title">Your collection</string>
+    <string name="extinct_collection_description">Every animal you discover is kept on this device and stays available offline.</string>
     <string name="extinct_discover_another">Discover another animal</string>
     <string name="extinct_discover_first">Discover an animal</string>
     <string name="extinct_discovering">Discovering an animal…</string>
@@ -15,8 +15,10 @@
     <string name="extinct_discovery_error">We couldn’t load an animal. Check your connection and try again.</string>
     <string name="extinct_error_footer">The other sections are still available.</string>
     <string name="extinct_discovery_empty_title">Your collection starts here.</string>
-    <string name="extinct_discovery_empty_message">Discover an animal to start this session.</string>
+    <string name="extinct_discovery_empty_message">Discover an animal to start your collection.</string>
     <string name="extinct_no_new_discovery">No animal came back this time. Try another discovery.</string>
+    <string name="extinct_no_new_discovery_title">Nothing came back</string>
+    <string name="extinct_discovery_error_cached">We couldn’t discover a new animal. Your collection is still available offline.</string>
     <string name="extinct_retry">Try again</string>
     <string name="extinct_retry_title">Let’s try again</string>
     <string name="extinct_retry_message">Reconnecting to this section.</string>

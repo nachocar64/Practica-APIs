@@ -182,7 +182,7 @@ internal fun ExtinctAnimalsContent(
                         val isError = state.discoveryStatus == DiscoveryStatus.Error
                         Text(
                             stringResource(
-                                if (isError) R.string.extinct_discovery_error else R.string.extinct_no_new_discovery
+                                if (isError) R.string.extinct_discovery_error_cached else R.string.extinct_no_new_discovery
                             ),
                             modifier = Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
                             color = if (isError) colors.error else colors.onSurfaceVariant,
@@ -239,7 +239,13 @@ private fun InitialMuseumContent(status: DiscoveryStatus, onDiscover: () -> Unit
                 message = stringResource(R.string.extinct_discovery_error),
                 onRetry = onDiscover
             )
-            DiscoveryStatus.Empty, DiscoveryStatus.Ready -> EmptyContent(
+            DiscoveryStatus.Empty -> EmptyContent(
+                title = stringResource(R.string.extinct_no_new_discovery_title),
+                message = stringResource(R.string.extinct_no_new_discovery),
+                actionLabel = stringResource(R.string.extinct_discover_first),
+                onAction = onDiscover
+            )
+            DiscoveryStatus.Ready -> EmptyContent(
                 title = stringResource(R.string.extinct_discovery_empty_title),
                 message = stringResource(R.string.extinct_discovery_empty_message),
                 actionLabel = stringResource(R.string.extinct_discover_first),
