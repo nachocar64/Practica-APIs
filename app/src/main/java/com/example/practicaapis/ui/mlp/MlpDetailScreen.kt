@@ -41,7 +41,14 @@ internal fun MlpDetailScreen(
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     LaunchedEffect(ponyId) { model.load(ponyId) }
-    MlpDetailContent(ponyId, state, onBack, onRetry = { model.load(ponyId, retry = true) }, modifier = modifier)
+    MlpDetailContent(
+        ponyId = ponyId,
+        state = state,
+        onBack = onBack,
+        onRetry = { model.load(ponyId, retry = true) },
+        onToggleFavorite = model::toggleFavorite,
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -50,7 +57,8 @@ internal fun MlpDetailContent(
     state: MlpDetailUiState,
     onBack: () -> Unit,
     onRetry: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onToggleFavorite: (Pony) -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -61,6 +69,7 @@ internal fun MlpDetailContent(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -75,7 +84,37 @@ internal fun MlpDetailContent(
                 ) {
                     CurioIcon(CurioSymbol.ArrowForward, Modifier.rotate(180f))
                 }
-                Text(stringResource(R.string.mlp_detail_title, ponyId), style = MaterialTheme.typography.titleLarge)
+                Text(
+                    stringResource(R.string.mlp_detail_title, ponyId),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleLarge
+                )
+                if (state is MlpDetailUiState.Ready) {
+                    val favLabel = stringResource(
+                        if (state.isFavorite) R.string.mlp_favorite_remove else R.string.mlp_favorite_add,
+                        state.pony.name
+                    )
+                    FilledIconButton(
+                        onClick = { onToggleFavorite(state.pony) },
+                        modifier = Modifier.size(48.dp).semantics { contentDescription = favLabel },
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = if (state.isFavorite) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            contentColor = if (state.isFavorite) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    ) {
+                        CurioIcon(
+                            symbol = if (state.isFavorite) CurioSymbol.Favorite else CurioSymbol.FavoriteBorder
+                        )
+                    }
+                }
             }
             when (state) {
                 MlpDetailUiState.Loading -> LoadingContent()

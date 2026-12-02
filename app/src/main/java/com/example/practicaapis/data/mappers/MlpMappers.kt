@@ -1,5 +1,6 @@
 package com.example.practicaapis.data.mappers
 
+import com.example.practicaapis.data.local.mlp.MlpFavoriteEntity
 import com.example.practicaapis.data.remote.mlp.Data
 import com.example.practicaapis.model.Pony
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -20,6 +21,33 @@ internal fun Data.toPony(): Pony? {
         url = url.remoteUrl()
     )
 }
+
+internal fun Pony.toFavoriteEntity(savedAt: Long = System.currentTimeMillis()): MlpFavoriteEntity =
+    MlpFavoriteEntity(
+        id = id,
+        name = name,
+        alias = alias,
+        images = images,
+        species = species,
+        occupation = occupation,
+        residence = residence,
+        sex = sex,
+        url = url,
+        savedAt = savedAt
+    )
+
+internal fun MlpFavoriteEntity.toPony(): Pony =
+    Pony(
+        id = id,
+        name = name,
+        alias = alias,
+        images = images,
+        species = species,
+        occupation = occupation,
+        residence = residence,
+        sex = sex,
+        url = url
+    )
 
 private fun String?.cleaned(): String? = this?.trim()?.takeIf(String::isNotEmpty)
 

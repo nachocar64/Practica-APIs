@@ -6,5 +6,5 @@ internal sealed interface MlpDetailUiState {
     data object Loading : MlpDetailUiState
     data object Error : MlpDetailUiState
     data object Missing : MlpDetailUiState
-    data class Ready(val pony: Pony) : MlpDetailUiState
+    data class Ready(val pony: Pony, val isFavorite: Boolean = false) : MlpDetailUiState
 }
